@@ -76,8 +76,8 @@ export default function LoadingAudit({ business, setAuditData, setPosts, navigat
           <h2 className="text-xl font-bold text-gray-900 mb-2">Erreur d'analyse</h2>
           <p className="text-gray-500 text-sm mb-6">{error}</p>
           <p className="text-xs text-gray-400 mb-6 bg-gray-50 rounded-lg p-3">
-            Vérifiez que votre clé API Anthropic est configurée dans{" "}
-            <code className="text-primary-500">backend/.env</code>
+            Vérifiez que votre clé API Anthropic est bien configurée dans{" "}
+            <code className="text-primary-500">frontend/.env</code>
           </p>
           <button
             onClick={() => navigate("landing")}

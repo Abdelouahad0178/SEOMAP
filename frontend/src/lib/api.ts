@@ -1,9 +1,11 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { AuditData, InstagramPost } from "../types";
 
+const DAYS_FR = ["Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi","Dimanche"];
+
 function getClient() {
   const apiKey = import.meta.env.VITE_ANTHROPIC_API_KEY;
-  if (!apiKey) throw new Error("Clé API Anthropic manquante");
+  if (!apiKey) throw new Error("Clé API Anthropic manquante dans frontend/.env");
   return new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
 }
 
@@ -19,14 +21,14 @@ export async function runAudit(
     max_tokens: 2000,
     messages: [{
       role: "user",
-      content: `Tu es un expert en SEO local et marketing digital pour les commerces à Agadir, Maroc.
-Analyse le commerce suivant et génère un rapport d'audit complet :
+      content: `Tu es un expert en SEO local pour les commerces à Agadir, Maroc.
+Analyse ce commerce et génère un rapport d'audit :
 
 Commerce : ${businessName}
 Type : ${businessType}
 Adresse : ${address || "Agadir, Maroc"}
 
-Génère un rapport JSON structuré avec exactement ce format (scores entre 0-100) :
+Retourne UNIQUEMENT ce JSON (scores 0-100) :
 {
   "overallScore": number,
   "gmbScore": number,
@@ -44,17 +46,61 @@ Génère un rapport JSON structuré avec exactement ce format (scores entre 0-10
     "attributes": [string]
   },
   "quickWins": [string]
-}
-
-Les issues doivent être réalistes pour un commerce à Agadir.
-La description GMB doit être professionnelle et optimisée en français.
-Retourne UNIQUEMENT le JSON, sans markdown ni explication.`
+}`,
     }],
   });
 
   const content = message.content[0];
   if (content.type !== "text") throw new Error("Réponse inattendue");
-  return JSON.parse(content.text) as AuditData;
+  const clean = content.text.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
+  return JSON.parse(clean) as AuditData;
+}
+
+async function generateBatch(
+  client: Anthropic,
+  businessName: string,
+  businessType: string,
+  startDay: number,
+  endDay: number
+): Promise<InstagramPost[]> {
+  const message = await client.messages.create({
+    model: "claude-sonnet-4-6",
+    max_tokens: 8000,
+    messages: [{
+      role: "user",
+      content: `Expert social media pour commerces à Agadir, Maroc.
+Génère exactement ${endDay - startDay + 1} posts Instagram (jours ${startDay} à ${endDay}) pour :
+
+Commerce : "${businessName}" — ${businessType} — Agadir
+
+RÈGLES :
+- Mélange Darija et français naturellement
+- Référence lieux Agadir (Souk El Had, Plage d'Agadir, Marina, Talborjt...)
+- Types variés : promotional, educational, engagement, behind_scenes, seasonal
+- Hashtags : #Agadir #CommerceAgadir + sectoriels (5 hashtags max par post)
+- Emojis, tonalité chaleureuse
+
+JSON uniquement :
+{
+  "posts": [
+    {
+      "day": ${startDay},
+      "date": "${DAYS_FR[(startDay - 1) % 7]}",
+      "type": "promotional",
+      "caption": "texte court du post (max 3 lignes)",
+      "hashtags": ["#Agadir","#tag2","#tag3","#tag4","#tag5"],
+      "emoji": "🌟",
+      "bestTime": "18:00"
+    }
+  ]
+}`,
+    }],
+  });
+
+  const content = message.content[0];
+  if (content.type !== "text") throw new Error("Réponse inattendue");
+  const clean = content.text.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
+  return JSON.parse(clean).posts as InstagramPost[];
 }
 
 export async function generateContent(
@@ -63,47 +109,11 @@ export async function generateContent(
 ): Promise<InstagramPost[]> {
   const client = getClient();
 
-  const message = await client.messages.create({
-    model: "claude-sonnet-4-6",
-    max_tokens: 8000,
-    messages: [{
-      role: "user",
-      content: `Tu es un expert en social media pour les commerces locaux à Agadir, Maroc.
-Génère exactement 30 posts Instagram pour ce commerce :
+  // Deux lots séquentiels pour éviter la troncature JSON
+  const [batch1, batch2] = await Promise.all([
+    generateBatch(client, businessName, businessType, 1, 15),
+    generateBatch(client, businessName, businessType, 16, 30),
+  ]);
 
-Commerce : "${businessName}"
-Type : ${businessType}
-Ville : Agadir, Maroc
-
-RÈGLES IMPÉRATIVES :
-1. Mélange Darija marocaine et français naturellement
-2. Référence des lieux d'Agadir : Souk El Had, Plage d'Agadir, Marina Agadir, Talborjt, Hay Mohammadi
-3. 5 types : promotional, educational, engagement, behind_scenes, seasonal
-4. Hashtags mix : #Agadir #CommerceAgadir + sectoriels
-5. Tonalité chaleureuse et authentique
-6. Emojis adaptés
-
-Retourne un JSON :
-{
-  "posts": [
-    {
-      "day": 1,
-      "date": "Lundi",
-      "type": "promotional",
-      "caption": "texte du post",
-      "hashtags": ["#Agadir", "#tag2", "#tag3", "#tag4", "#tag5"],
-      "emoji": "🌟",
-      "bestTime": "18:00"
-    }
-  ]
-}
-
-Génère les 30 posts. Retourne UNIQUEMENT le JSON.`
-    }],
-  });
-
-  const content = message.content[0];
-  if (content.type !== "text") throw new Error("Réponse inattendue");
-  const jsonText = content.text.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
-  return JSON.parse(jsonText).posts as InstagramPost[];
+  return [...batch1, ...batch2];
 }
