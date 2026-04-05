@@ -10,4 +10,7 @@ services:
         sync: false
       - key: NODE_ENV
         value: production
+      - key: PORT
+        value: 10000
     plan: free
+    healthCheckPath: /api/health
